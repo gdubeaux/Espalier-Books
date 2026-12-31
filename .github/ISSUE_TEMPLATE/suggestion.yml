@@ -1,0 +1,20 @@
+name: Suggest a change
+description: An idea for Espalier Books, before you write code.
+title: "Suggestion: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Espalier Books is meant to stay small, so a good idea may still get a no. Please don't attach a book or your Kobo's library.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+    validations:
+      required: true

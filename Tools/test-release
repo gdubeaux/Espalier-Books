@@ -1,0 +1,663 @@
+#!/usr/bin/python3 -I
+"""Tests release on a made-up repository. Xcode, codesign, Apple's tools and Gatekeeper are played by `Mac` below: only git and ditto
+are real. Nothing here signs anything, and nothing goes online."""
+import contextlib
+import hashlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("release", os.path.join(HERE, "release"))
+tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("release", loader))
+loader.exec_module(tool)
+
+ZIP = {"identity": "zipfoundation", "location": "https://example.invalid/ZIP.git", "commit": "e7" * 20}
+HELPER = b"\xcf\xfa\xed\xfe a made-up helper"
+OWNER = "Quittenbaum, Planted"
+CHECK = tool.SOURCES + "/HelperCheck.swift"
+real_run = subprocess.run
+
+
+class Mac:
+    """Plays the programs that aren't there in a test. A signature is a line at the end of the made-up program."""
+
+    def __init__(self, test):
+        self.test = test
+        self.called = []
+        self.build_status, self.build_output, self.helper = 0, "** BUILD SUCCEEDED **\n", HELPER
+        self.extra, self.info, self.note = {}, {}, False
+        self.identities = 1
+        self.signed = {}  # what a signature gets wrong, by the name of the program
+        self.tests_pass = self.words_pass = True
+        self.apple = {"signed in": True, "submit": "answers", "status": "Accepted", "log": {}, "history": []}
+        self.staples, self.ticket, self.gatekeeper = True, True, True
+        self.while_stapling = self.while_building = self.while_asking = None
+        self.xcode, self.packages, self.artifacts = True, [ZIP], []
+        self.ditto_fails = None  # "-c" for making a zip, "-x" for unpacking one, "copy" for a copy
+        self.bad_when_unpacked = False
+
+    def run(self, arguments, **options):
+        program = os.path.basename(arguments[0])
+        self.test.assertLessEqual(set(options["env"]), {"HOME", "USER", "TMPDIR", "DEVELOPER_DIR", "PATH"})
+        if program == "ditto" and self.ditto_fails == (arguments[1] if arguments[1] in ("-c", "-x") else "copy"):
+            # A copy that isn't whole.
+            if self.ditto_fails == "copy":
+                real_run(arguments, **options)
+                os.remove(os.path.join(arguments[-1], "Contents/note"))
+            return subprocess.CompletedProcess(arguments, 1, b"", b"")
+        if program in ("git", "ditto"):
+            return real_run(arguments, **options)
+        rest = list(arguments[1:])
+        if program == "xcrun":
+            program, rest = rest[0], rest[1:]
+        elif program == "python3":
+            program, rest = os.path.basename(rest[1]), rest[2:]
+        self.called.append(" ".join([program] + rest))
+        play = getattr(self, program.replace("-", "_"), None)
+        self.test.assertIsNotNone(play, "nobody plays %s" % program)
+        status, output, fault = play(rest)
+        return subprocess.CompletedProcess(arguments, status, output.encode(), fault.encode())
+
+    def test_check_release(self, _):
+        return 0 if self.tests_pass else 1, "", ""
+
+    def check_release(self, rest):
+        self.test.assertTrue(rest[-1] == "--no-words" or os.path.isabs(rest[-1]))
+        return (0, "Nothing found.\n", "") if self.words_pass else (1, "FOUND: x: a home path\nSTOP: this must not be released.\n", "")
+
+    def xcodebuild(self, rest):
+        if rest == ["-version"]:
+            return (0, "Xcode 99.1\nBuild version 99A1\n", "") if self.xcode else (1, "", "")
+        if self.build_status == 0:
+            folder = rest[rest.index("-derivedDataPath") + 1]
+            app = os.path.join(folder, "Build/Products/Release", tool.APP)
+            if self.packages is not None:
+                state = {"artifacts": self.artifacts, "prebuilts": [], "dependencies": [
+                    {"packageRef": {"identity": one["identity"], "location": one["location"]}, "state": {"checkoutState": {"revision": one["commit"]}}} for one in self.packages]}
+                os.makedirs(os.path.join(folder, "SourcePackages"))
+                with open(os.path.join(folder, "SourcePackages/workspace-state.json"), "w", encoding="utf-8") as file:
+                    json.dump({"object": state, "version": 7}, file)
+            if self.while_building:
+                self.while_building()
+            info = {"CFBundleShortVersionString": "1.0", "CFBundleVersion": "7", "CFBundleIdentifier": "io.demandinggeek.espalier-books", **self.info}
+            for name, data in {tool.PROGRAM: b"\xcf\xfa\xed\xfe the app", tool.HELPER: self.helper, "Contents/Info.plist": plistlib.dumps(info), **self.extra}.items():
+                os.makedirs(os.path.dirname(os.path.join(app, name)), exist_ok=True)
+                with open(os.path.join(app, name), "wb") as file:
+                    file.write(data)
+                os.chmod(os.path.join(app, name), 0o755)
+            if self.note:
+                real_run(["/usr/bin/xattr", "-w", "a.note", "x", os.path.join(app, "Contents/Info.plist")], check=True)
+        return self.build_status, self.build_output, ""
+
+    @staticmethod
+    def program(path):
+        return os.path.join(path, tool.PROGRAM) if path.endswith(".app") else path
+
+    def signature(self, path):
+        with open(self.program(path), "rb") as file:
+            found = re.search(rb"\nSIGNED (.*)$", file.read())
+        return json.loads(found.group(1)) if found else None
+
+    def codesign(self, rest):
+        path, name = rest[-1], os.path.basename(self.program(rest[-1]))
+        if "--sign" in rest:
+            real = rest[rest.index("--sign") + 1] != "-"
+            if real and self.identities != 1:
+                return 1, "", "Developer ID Application: %s" % (("ambiguous (matches %s)" % OWNER) if self.identities else "no identity found")
+            sign = {"identifier": rest[rest.index("--identifier") + 1], "flags": "10000" if "runtime" in rest else "0", "valid": True, "rights": {},
+                    "team": self.test.team if real else "not set", "authority": "Developer ID Application: %s (X)" % OWNER if real else None,
+                    "date": "1 Jan" if "--timestamp" in rest else None, **self.signed.get(name, {})}
+            fails = sign.pop("fails", None)
+            if fails:
+                return 1, "", "%s: %s" % (OWNER, fails)
+            with open(self.program(path), "ab") as file:
+                file.write(b"\nSIGNED " + json.dumps(sign).encode())
+            return 0, "", ""
+        sign = self.signature(path)
+        if sign is None:
+            return 1, "", "not signed at all"
+        if "--verify" in rest:
+            wanted = [option[3:] for option in rest if option.startswith("-R=")]
+            passes = sign["valid"] and not (self.bad_when_unpacked and "/unpacked/" in path) and all('identifier "%s"' % sign["identifier"] in text for text in wanted)
+            if wanted and "anchor" in wanted[0]:
+                passes = passes and sign["authority"] is not None and 'leaf[subject.OU] = "%s"' % sign["team"] in wanted[0]
+            return 0 if passes else 3, "", "" if passes else "refused for %s" % OWNER
+        if "--entitlements" in rest:
+            return 0, plistlib.dumps(sign["rights"]).decode() if sign["rights"] else "", ""
+        if sign.get("unreadable"):
+            return 1, "", "can't be read"
+        lines = ["Identifier=" + sign["identifier"], "CodeDirectory v=20500 size=1 flags=0x%s(x) hashes=1" % sign["flags"]]
+        lines += ["Authority=" + sign["authority"], "Authority=Developer ID Certification Authority"] if sign["authority"] else ["Signature=adhoc"]
+        lines += ["Timestamp=" + sign["date"]] if sign["date"] else []
+        return 0, "", "\n".join(lines + ["TeamIdentifier=" + sign["team"]]) + "\n"
+
+    def spctl(self, rest):
+        if self.gatekeeper and os.path.exists(os.path.join(rest[-1], tool.TICKET)):
+            return 0, "", "%s: accepted\nsource=Notarized Developer ID\norigin=%s\n" % (rest[-1], OWNER)
+        return 3, "", "%s: rejected\nsource=Unnotarized Developer ID\norigin=%s\n" % (rest[-1], OWNER)
+
+    def notarytool(self, rest):
+        if not self.apple["signed in"]:
+            return 69, "", "No Keychain password item found for %s" % OWNER
+        if rest[0] == "history":
+            if self.while_asking:
+                also, self.while_asking = self.while_asking, None
+                also()
+            return 0, json.dumps({"history": self.apple["history"]}), ""
+        if rest[0] == "submit":
+            if self.apple["submit"] == "cut off":
+                raise KeyboardInterrupt
+            return (0, json.dumps({"id": "the-id", "message": "ok"}), "") if self.apple["submit"] == "answers" else (1, "", "connection lost, %s" % OWNER)
+        self.test.assertEqual(rest[1], "the-id")
+        if rest[0] == "log" and self.apple["log"] is None:
+            return 1, "", "no log for %s" % OWNER
+        return 0, json.dumps({"status": self.apple["status"]} if rest[0] == "info" else self.apple["log"]), ""
+
+    def stapler(self, rest):
+        if rest[0] == "validate":
+            return 0 if self.ticket else 1, "", ""
+        if self.staples:
+            with open(os.path.join(rest[1], tool.TICKET), "wb") as file:
+                file.write(b"ticket")
+            if self.while_stapling:
+                self.while_stapling(rest[1])
+        return 0 if self.staples else 65, "", ""
+
+
+class Release(unittest.TestCase):
+    team = "ABCDE12345"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = os.path.join(os.path.realpath(folder.name), "repository")
+        self.words = os.path.join(os.path.realpath(folder.name), "words.txt")
+        with open(self.words, "w", encoding="utf-8") as file:
+            file.write("x\n")
+        for name in ["AppInfo.swift", "Kepubify.swift", "HelperCheck.swift"]:
+            with open(os.path.join(HERE, "..", tool.SOURCES, name), encoding="utf-8") as file:
+                self.write(tool.SOURCES + "/" + name, file.read())
+        self.change(CHECK, r'team = "[A-Z0-9]*"', 'team = "%s"' % self.team)
+        self.change(tool.SOURCES + "/Kepubify.swift", r'pinnedSHA256 = "[0-9a-f]+"', 'pinnedSHA256 = "%s"' % hashlib.sha256(HELPER).hexdigest())
+        self.write("project.yml", '    MARKETING_VERSION: "1.0"\n    CURRENT_PROJECT_VERSION: "7"\n')
+        self.write(".gitignore", "build/\n*.zip\n")
+        self.write("EspalierCore/Package.resolved", json.dumps({"pins": [
+            {"identity": ZIP["identity"], "location": ZIP["location"], "state": {"revision": ZIP["commit"], "version": "0.0.1"}}], "version": 3}))
+        self.git("init", "-q", "-b", "main")
+        self.commit()
+        self.mac = Mac(self)
+        for owner, name, value in [(tool, "ROOT", self.root), (tool.subprocess, "run", self.mac.run)]:
+            self.addCleanup(setattr, owner, name, getattr(owner, name))
+            setattr(owner, name, value)
+
+    def write(self, path, text):
+        path = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
+
+    def change(self, path, pattern, new):
+        with open(os.path.join(self.root, path), encoding="utf-8") as file:
+            text, number = re.subn(pattern, new, file.read())
+        self.assertEqual(number, 1)
+        self.write(path, text)
+
+    def git(self, *arguments):
+        names = ["-c", "user.name=x", "-c", "user.email=x", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+        return real_run(["/usr/bin/git"] + names + list(arguments), cwd=self.root, check=True, capture_output=True).stdout.decode().strip()
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        self.sha = self.git("rev-parse", "HEAD")
+
+    def run_tool(self, *arguments):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = tool.main(list(arguments))
+        self.assertNotIn(OWNER, output.getvalue())
+        self.assertNotIn("Quittenbaum", output.getvalue())
+        return status, output.getvalue()
+
+    def build(self, *options, words=True):
+        return self.run_tool("build", "--commit", self.sha, *(["--words", self.words] if words else []), *options)
+
+    def zips(self):
+        return sorted(name for _, _, names in os.walk(os.path.join(self.root, "build")) for name in names if ".zip" in name)
+
+    def expect_stop(self, reason, result):
+        status, output = result
+        self.assertEqual(status, 1, output)
+        self.assertIn("STOP: ", output)
+        self.assertIn(reason, output)
+        return output
+
+    def stops(self, reason, *options, **more):
+        """It stops for this reason, leaves no zip, and never asks Apple."""
+        output = self.expect_stop(reason, self.build(*options, **more))
+        self.assertEqual(self.zips(), [])
+        self.assertFalse([call for call in self.mac.called if call.startswith(("notarytool", "stapler"))])
+        return output
+
+    @property
+    def folder(self):
+        return os.path.join(self.root, "build/release/1.0-7-" + self.sha[:12])
+
+    def record(self, folder=None):
+        with open(os.path.join(folder or self.folder, "record.json"), encoding="utf-8") as file:
+            return json.load(file)
+
+    def submissions(self):
+        return [call for call in self.mac.called if call.startswith("notarytool submit")]
+
+    # build
+
+    def test_a_real_build(self):
+        status, output = self.build()
+        self.assertEqual(status, 0, output)
+        self.assertIn("our team: yes", output)
+        self.assertIn("Nothing was sent to anyone.", output)
+        self.assertNotIn("DRY RUN", output)
+        self.assertEqual(self.zips(), ["Espalier-Books-1.0-for-Apple.zip"])
+        record = self.record()
+        self.assertEqual((record["commit"], record["version"], record["build"], record["dry_run"]), (self.sha, "1.0", "7", False))
+        self.assertEqual(record["zip"]["sha256"], tool.sha256(os.path.join(self.folder, record["zip"]["name"])))
+        self.assertIn(tool.HELPER, record["files"])
+        self.assertEqual(record["packages"], [{"name": "zipfoundation", "from": ZIP["location"], "commit": ZIP["commit"]}])
+        self.assertEqual(record["xcode"], "Xcode 99.1, Build version 99A1")
+        self.assertNotIn(self.root, json.dumps(record))
+        signing = [call for call in self.mac.called if "--sign" in call]
+        self.assertEqual(len(signing), 2)
+        self.assertTrue(signing[0].endswith("kepubify") and signing[1].endswith(".app"), "the helper first")
+        for call in signing:
+            self.assertIn("--options runtime", call)
+            self.assertIn("--timestamp ", call)
+            self.assertNotIn("--deep", call)
+            self.assertNotIn("--entitlements", call)
+        self.assertFalse([call for call in self.mac.called if call.startswith(("notarytool", "stapler", "spctl"))], "it asks nobody")
+
+    def test_a_dry_run(self):
+        self.mac.identities = 0
+        status, output = self.build("--dry-run")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(output.splitlines()[-1], "DRY RUN: this file can't be released.")
+        self.assertTrue(self.record(self.folder + "-dry-run")["dry_run"])
+        self.assertEqual(self.zips(), ["Espalier-Books-1.0-dry-run.zip"])
+        self.assertFalse([call for call in self.mac.called if call.startswith(("notarytool", "stapler")) or "--timestamp " in call])
+
+    def test_the_commit(self):
+        sha = self.sha
+        for self.sha in [sha[:12], "main"]:
+            self.stops("full SHA")
+        self.sha = "0" * 40
+        self.stops("Another commit")
+        self.sha = sha
+        self.write("new.txt", "x")
+        self.stops("new.txt")
+        os.remove(os.path.join(self.root, "new.txt"))
+        self.write("project.yml", "changed")
+        self.stops("project.yml")
+        self.git("update-index", "--assume-unchanged", "project.yml")
+        self.stops("overlook")
+        self.git("update-index", "--no-assume-unchanged", "project.yml")
+        self.git("checkout", "-q", "project.yml")
+        # A folder that git ignores, but Swift doesn't.
+        self.write(tool.SOURCES + "/build/more.swift", "x")
+        self.stops("git ignores among the sources")
+        os.rename(os.path.join(self.root, ".git"), os.path.join(self.root, "build-git"))
+        self.stops("isn't a clone")
+        self.assertEqual(self.mac.called, [])
+
+    def test_a_change_during_the_build(self):
+        for path, reason in [("project.yml", "aren't in this commit"), (tool.SOURCES + "/build/more.swift", "git ignores among the sources")]:
+            with self.subTest(path=path):
+                self.mac.while_building = lambda: self.write(path, "x")
+                self.stops(reason)
+                self.assertFalse([call for call in self.mac.called if "--sign" in call])
+                self.git("checkout", "-q", ".")
+                shutil.rmtree(self.folder)
+
+    def test_the_packages(self):
+        moved, extra = {**ZIP, "commit": "0" * 40}, {**ZIP, "identity": "other"}
+        for packages in [[moved], [ZIP, extra], [], [{**ZIP, "location": "https://example.invalid/other.git"}], None]:
+            with self.subTest(packages=packages):
+                self.mac.packages = packages
+                self.stops("can't be read which packages" if packages is None else "other packages than those")
+                self.assertFalse([call for call in self.mac.called if "--sign" in call])
+                shutil.rmtree(self.folder)
+        self.mac.packages, self.mac.artifacts = [ZIP], [{"targetName": "x"}]
+        self.stops("other packages than those")
+
+    def test_variables_that_change_other_programs(self):
+        for name in ["GIT_DIR", "XCODE_XCCONFIG_FILE"]:
+            self.addCleanup(os.environ.pop, name, None)
+            os.environ[name] = "/nowhere"
+        self.assertEqual(self.build()[0], 0)
+
+    def test_the_words(self):
+        self.stops("private words", words=False)
+        self.stops("only for a dry run", "--no-words", words=False)
+        self.assertEqual(self.build("--no-words", "--dry-run", words=False)[0], 0)
+        self.words += "-missing"
+        self.expect_stop("isn't there", self.build())
+
+    def test_an_empty_team(self):
+        self.change(CHECK, r'team = "[A-Z0-9]*"', 'team = ""')
+        self.commit()
+        self.stops("HelperCheck.swift is empty")
+        status, output = self.build("--dry-run")
+        self.assertEqual(status, 0, output)
+        self.assertIn("WARNING: the Team ID is empty", output)
+
+    def test_the_constants(self):
+        text = tool.Constants().requirement
+        self.assertEqual(text, 'anchor apple generic and identifier "io.demandinggeek.espalier-books.kepubify-5.1.0" and certificate 1[field.1.2.840.113635.100.6.2.6] '
+                         'exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "ABCDE12345"')
+        self.change(CHECK, r"kepubify-\\\(Kepubify", r"kepubify-\\(Other.name)-\\(Kepubify")
+        self.commit()
+        self.stops("can't read")
+        self.write("project.yml", "no version")
+        self.commit()
+        self.stops("doesn't say this once")
+
+    def test_the_tests_of_check_release(self):
+        self.mac.tests_pass = False
+        self.stops("test-check-release")
+
+    def test_the_build(self):
+        self.mac.build_status = 65
+        self.stops("The build failed")
+        self.stops("already a build")
+
+    def test_xcode_without_a_version(self):
+        self.mac.xcode = False
+        self.stops("which version")
+
+    def test_warnings(self):
+        self.mac.build_output = "/x.swift:1:1: warning: unused\n"
+        self.stops("warnings")
+
+    def test_the_warning_that_every_app_gets(self):
+        self.mac.build_output = "warning: %s\n" % tool.KNOWN_WARNING
+        self.assertEqual(self.build()[0], 0)
+
+    def test_another_number(self):
+        self.mac.info = {"CFBundleVersion": "6"}
+        self.stops("CFBundleVersion")
+
+    def test_another_program(self):
+        self.mac.extra = {"Contents/MacOS/other": b"\xcf\xfa\xed\xfe"}
+        self.stops("other programs")
+
+    def test_another_helper(self):
+        self.mac.helper = HELPER + b"!"
+        self.stops("isn't the one from kepubify's makers")
+
+    def test_the_certificate(self):
+        self.mac.identities = 0
+        self.stops("There is no Developer ID Application certificate")
+
+    def test_two_certificates(self):
+        self.mac.identities = 2
+        self.stops("more than one")
+
+    def test_signing_fails(self):
+        for fault, reason in [("error", "couldn't sign kepubify"), ("The timestamp service is not available.", "time server didn't answer"),
+                              ("errSecInternalComponent", "keychain is probably locked"), ("User interaction is not allowed.", "keychain is probably locked")]:
+            with self.subTest(fault=fault):
+                self.mac.signed = {"kepubify": {"fails": fault}}
+                self.stops(reason)
+                shutil.rmtree(self.folder)
+
+    def test_faults_in_a_signature(self):
+        for program in ["kepubify", "Espalier Books"]:
+            for fault, reason in [({"valid": False}, "isn't valid"), ({"flags": "0"}, "hardened runtime"), ({"flags": "2"}, "hardened runtime"),
+                                  ({"date": None}, "no date from Apple"), ({"unreadable": True}, "can't be read"), ({"rights": {"com.apple.security.get-task-allow": True}}, "entitlements"),
+                                  ({"identifier": "other"}, "signature isn't valid" if program == "kepubify" else "something else"),
+                                  ({"team": "ZZZZZ99999"}, "refuse its helper" if program == "kepubify" else "our Developer ID"),
+                                  ({"authority": "Apple Development: x"}, "our Developer ID")]:
+                with self.subTest(program=program, fault=fault):
+                    self.mac.signed = {program: fault}
+                    self.stops(reason)
+                    shutil.rmtree(self.folder)
+
+    def test_a_real_signature_in_a_dry_run(self):
+        for program, reason in [("kepubify", "passes the app's check"), ("Espalier Books", "real signature")]:
+            with self.subTest(program=program):
+                self.mac.signed = {program: {"team": self.team, "authority": "Developer ID Application: x"}}
+                self.stops(reason, "--dry-run")
+                shutil.rmtree(self.folder + "-dry-run")
+
+    def test_check_release(self):
+        self.mac.words_pass = False
+        self.assertIn("FOUND: x: a home path", self.stops("Tools/check-release says no"))
+
+    def test_the_zip(self):
+        # The app changes while the zip is made.
+        make_zip = tool.make_zip
+        self.addCleanup(setattr, tool, "make_zip", make_zip)
+
+        def changes(app, path):
+            with open(os.path.join(app, "Contents/new"), "w") as file:
+                file.write("x")
+            make_zip(app, path)
+        tool.make_zip = changes
+        self.stops("isn't the same as before: Contents/new")
+
+    def test_ditto_fails(self):
+        self.mac.extra = {"Contents/note": b"x"}
+        for way, reason in [("copy", "couldn't be copied"), ("-c", "couldn't be made"), ("-x", "can't be unpacked")]:
+            with self.subTest(way=way):
+                self.mac.ditto_fails = way
+                self.stops(reason)
+                shutil.rmtree(self.folder)
+
+    def test_only_the_unpacked_app_is_bad(self):
+        self.mac.bad_when_unpacked = True
+        self.stops("signature isn't valid")
+
+    def test_a_file_that_only_macos_understands(self):
+        # A note that Finder or a browser puts on a file. In the zip it would be a file of its own.
+        self.mac.note = True
+        self.stops("something in it beside the app")
+
+    def test_gatekeeper_accepts_a_dry_run(self):
+        self.mac.extra = {tool.TICKET: b"x"}
+        self.stops("macOS accepts", "--dry-run")
+
+    # send and status
+
+    def built(self):
+        self.assertEqual(self.build()[0], 0)
+        return self.record()["zip"]["sha256"]
+
+    def send(self, sha):
+        return self.run_tool("send", "--sha256", sha, "--profile", "p")
+
+    def ask(self):
+        return self.run_tool("status", "--profile", "p")
+
+    def test_send_once(self):
+        sha = self.built()
+        status, output = self.send(sha)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.record()["id"], "the-id")
+        self.expect_stop("sent before. Ask for the answer", self.send(sha))
+        self.assertEqual(len(self.submissions()), 1)
+        self.assertIn("for-Apple.zip", self.submissions()[0])
+
+    def test_two_at_once(self):
+        sha, second = self.built(), []
+        self.mac.while_asking = lambda: second.append(self.send(sha))
+        self.expect_stop("sends nothing", self.send(sha))
+        self.assertEqual(second[0][0], 0, "the one that was faster")
+        self.assertEqual(len(self.submissions()), 1)
+        self.assertEqual(self.record()["id"], "the-id")
+
+    def test_send_refuses(self):
+        self.expect_stop("no finished build", self.send("0" * 64))
+        self.assertEqual(self.build("--dry-run")[0], 0)
+        self.expect_stop("only a dry run", self.send(self.record(self.folder + "-dry-run")["zip"]["sha256"]))
+        sha = self.built()
+        self.expect_stop("isn't the SHA-256", self.send("0" * 64))
+        with open(os.path.join(self.folder, self.record()["zip"]["name"]), "ab") as file:
+            file.write(b"x")
+        self.expect_stop("isn't the one that was built", self.send(sha))
+        self.assertEqual(self.submissions(), [])
+        self.assertNotIn("sending", self.record())
+
+    def test_a_dry_run_in_the_place_of_a_real_one(self):
+        self.assertEqual(self.build("--dry-run")[0], 0)
+        os.rename(self.folder + "-dry-run", self.folder)
+        self.expect_stop("can't be released", self.send(self.record()["zip"]["sha256"]))
+        self.expect_stop("can't be released", self.run_tool("finish", "--words", self.words))
+        self.assertEqual(self.submissions(), [])
+
+    def test_send_without_a_sign_in(self):
+        sha = self.built()
+        self.mac.apple["signed in"] = False
+        self.expect_stop("Nothing was sent", self.send(sha))
+        self.mac.apple["signed in"] = True
+        self.assertEqual(self.send(sha)[0], 0, "so it can be sent now")
+
+    def test_an_upload_without_an_answer(self):
+        for way in ["fails", "cut off"]:
+            with self.subTest(way=way):
+                sha = self.built()
+                self.mac.apple["submit"], self.mac.apple["history"], self.mac.called = way, [], []
+                if way == "fails":
+                    self.expect_stop("may have arrived", self.send(sha))
+                else:
+                    with self.assertRaises(KeyboardInterrupt):
+                        self.send(sha)
+                self.mac.apple["submit"] = "answers"
+                self.expect_stop("isn't sent again", self.send(sha))
+                self.assertEqual(len(self.submissions()), 1)
+
+                self.mac.apple["signed in"] = False
+                self.expect_stop("with this sign-in", self.ask())
+                self.mac.apple["signed in"] = True
+                old = {"id": "old", "name": "Espalier-Books-1.0-for-Apple.zip", "createdDate": "2020-01-01T00:00:00.000Z"}
+                self.mac.apple["history"] = [old, {**old, "name": "other.zip", "createdDate": "2099-01-01T00:00:00.000Z"}]
+                self.expect_stop("Apple knows 0 files", self.ask())
+                self.mac.apple["history"].append({**old, "id": "the-id", "createdDate": "2099-01-01T00:00:00.000Z"})
+                status, output = self.ask()
+                self.assertEqual(status, 0, output)
+                self.assertIn("The file did arrive", output)
+                shutil.rmtree(self.folder)
+
+    def test_status(self):
+        sha = self.built()
+        self.expect_stop("never sent", self.ask())
+        self.send(sha)
+        self.mac.apple["status"] = "In Progress"
+        self.assertIn("still working", self.ask()[1])
+        self.expect_stop("hasn't accepted", self.run_tool("finish", "--words", self.words))
+        self.mac.apple.update({"status": "Accepted", "log": {"issues": None, "teamId": OWNER}})
+        self.assertIn("Accepted.", self.ask()[1])
+        self.mac.apple["status"] = ""
+        self.expect_stop("can't be read", self.ask())
+
+    def test_refused(self):
+        self.send(self.built())
+        self.mac.apple.update({"status": "Invalid", "log": {"teamId": OWNER, "issues": [{"path": "a/kepubify", "message": "not signed"}]}})
+        self.assertIn("a/kepubify: not signed", self.expect_stop("Apple refused it", self.ask()))
+        self.mac.apple["log"] = None
+        self.assertIn("remarks can't be read", self.expect_stop("Apple refused it", self.ask()))
+        self.expect_stop("hasn't accepted", self.run_tool("finish", "--words", self.words))
+        self.assertFalse([call for call in self.mac.called if call.startswith("stapler")])
+        self.assertEqual(self.zips(), ["Espalier-Books-1.0-for-Apple.zip"])
+
+    # finish
+
+    def accepted(self):
+        self.send(self.built())
+        self.assertEqual(self.ask()[0], 0)
+
+    def finish(self):
+        return self.run_tool("finish", "--words", self.words)
+
+    def not_finished(self, reason):
+        self.expect_stop(reason, self.finish())
+        self.assertEqual(self.zips(), ["Espalier-Books-1.0-for-Apple.zip"])
+        self.assertNotIn("ready", self.record())
+
+    def test_finish(self):
+        self.accepted()
+        status, output = self.finish()
+        self.assertEqual(status, 0, output)
+        record = self.record()
+        path = os.path.join(self.folder, record["ready"]["name"])
+        self.assertEqual((os.path.basename(path), tool.sha256(path)), ("Espalier-Books-1.0.zip", record["ready"]["sha256"]))
+        self.assertEqual(set(record["ready"]["files"]) - set(record["files"]), {tool.TICKET})
+        self.assertIn("READY: ", output)
+        self.expect_stop("finished already", self.finish())
+
+    def test_finish_stops(self):
+        self.accepted()
+        for name in ["staples", "ticket", "gatekeeper", "words_pass"]:
+            with self.subTest(name=name):
+                setattr(self.mac, name, False)
+                self.not_finished({"staples": "couldn't be added", "ticket": "isn't valid", "gatekeeper": "wouldn't open", "words_pass": "says no"}[name])
+                setattr(self.mac, name, True)
+
+        def changes(app):
+            with open(os.path.join(app, tool.HELPER), "ab") as file:
+                file.write(b"x")
+        self.mac.while_stapling = changes
+        self.not_finished("isn't the same as before: " + tool.HELPER)
+        self.mac.while_stapling = None
+        self.expect_stop("isn't there", self.run_tool("finish", "--words", self.words + "-missing"))
+        self.assertEqual(self.finish()[0], 0, "after all of these it can still be finished")
+
+    def test_the_last_zip(self):
+        self.accepted()
+        make_zip, unpack, seen = tool.make_zip, tool.unpack, []
+        for name, value in [("make_zip", make_zip), ("unpack", unpack)]:
+            self.addCleanup(setattr, tool, name, value)
+
+        def changes(app, path):
+            # Only the ticket, because every other file is also compared with the record.
+            with open(os.path.join(app, tool.TICKET), "ab") as file:
+                file.write(b"x")
+            make_zip(app, path)
+        tool.make_zip = changes
+        self.not_finished("isn't the same as before: " + tool.TICKET)
+        tool.make_zip = make_zip
+        self.mac.bad_when_unpacked = True
+        self.not_finished("signature isn't valid")
+        self.mac.bad_when_unpacked = False
+
+        def looks(path, folder):
+            seen.extend(self.zips())
+            return unpack(path, folder)
+        tool.unpack = looks
+        self.assertEqual(self.finish()[0], 0)
+        self.assertEqual(seen, ["Espalier-Books-1.0-for-Apple.zip", "Espalier-Books-1.0.zip.unchecked"], "it has no name before the last check")
+        self.assertEqual(self.zips(), ["Espalier-Books-1.0-for-Apple.zip", "Espalier-Books-1.0.zip"])
+
+    def test_finish_with_changed_checks(self):
+        self.accepted()
+        self.write("Tools/check-release", "x")
+        self.not_finished("aren't in this commit")
+
+    def test_finish_with_a_changed_app(self):
+        self.accepted()
+        with open(os.path.join(self.folder, tool.APP, "Contents/Info.plist"), "ab") as file:
+            file.write(b" ")
+        self.not_finished("isn't the same as before")
+
+
+if __name__ == "__main__":
+    unittest.main()

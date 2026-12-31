@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.claude/
+CLAUDE.md
+.env
+*.p8
+*.p12
+*.epub
+*.sqlite*
+*.dmg
+*.zip
+*.local.xcconfig

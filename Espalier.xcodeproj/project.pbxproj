@@ -1,0 +1,449 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0152D843A8822BB7D24565A9 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EC2C62661CC485C3D4C6B6C /* AboutView.swift */; };
+		099D31F8AAAF03F6A0AA6B60 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96E88627E8C652F9650970EF /* MainView.swift */; };
+		0BBD23BEB01DE5291ADCF7EA /* FrameDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 142F7BB7A5A81A8A5E9AAD87 /* FrameDrawing.swift */; };
+		2335C9DA85B137A9C6753CBF /* BookTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = C382C29876DD0180F87FCA01 /* BookTable.swift */; };
+		307CAAF0654268E20571EC16 /* Closing.swift in Sources */ = {isa = PBXBuildFile; fileRef = C553A4490524AB66BB474AA3 /* Closing.swift */; };
+		4DA126132AF152A0D374FB7C /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3CD4AEDF4E97B5801935FD /* Workspace.swift */; };
+		6507DCD9A285138C8D7AFACF /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = EC5A9A1931932A5FF5574590 /* AppIcon.icon */; };
+		95D5E525633C10C25A968395 /* KeyScrolling.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30823CBBB2EFB4A220BEC0D2 /* KeyScrolling.swift */; };
+		AC646E434F4ABB2C73095AD9 /* EspalierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 072B38FBCD7957FD25230CE9 /* EspalierApp.swift */; };
+		B6653302833C3B5343FF45E0 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E2C459AB9841629B94AD6D2 /* InspectorView.swift */; };
+		BA20EA8EBE209015570DCA9A /* Book.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EEBE4DF4C2D1AE1A4CCF3DD /* Book.swift */; };
+		D787918EC7FE22E4C8E5F2B4 /* LookupSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F14003CB0607FB8AEB8181C /* LookupSheet.swift */; };
+		D7E3CCD9A90F38B559DAC382 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84BC457AC3080A4CCFE00807 /* HelpView.swift */; };
+		D8A368E2CAC2EDA235D53D22 /* EspalierCore in Frameworks */ = {isa = PBXBuildFile; productRef = EBA218C39C07749FBB8708C0 /* EspalierCore */; };
+		F465DB381A678B6A5EE38331 /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A8487E33FEB767A5C046DC /* Library.swift */; };
+		FAF7FCA6298635A6972978A3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 482FB09FDB2B62EECC3065E4 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		072B38FBCD7957FD25230CE9 /* EspalierApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EspalierApp.swift; sourceTree = "<group>"; };
+		0A3CD4AEDF4E97B5801935FD /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
+		142F7BB7A5A81A8A5E9AAD87 /* FrameDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameDrawing.swift; sourceTree = "<group>"; };
+		215927236345FEDC53E163AC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		2EC2C62661CC485C3D4C6B6C /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		30823CBBB2EFB4A220BEC0D2 /* KeyScrolling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyScrolling.swift; sourceTree = "<group>"; };
+		482FB09FDB2B62EECC3065E4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6E2C459AB9841629B94AD6D2 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
+		6EEBE4DF4C2D1AE1A4CCF3DD /* Book.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Book.swift; sourceTree = "<group>"; };
+		7F14003CB0607FB8AEB8181C /* LookupSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookupSheet.swift; sourceTree = "<group>"; };
+		84BC457AC3080A4CCFE00807 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
+		91A8487E33FEB767A5C046DC /* Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
+		96E88627E8C652F9650970EF /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
+		BAFE14D1D69503F3976B21C5 /* Espalier.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Espalier.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C382C29876DD0180F87FCA01 /* BookTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookTable.swift; sourceTree = "<group>"; };
+		C553A4490524AB66BB474AA3 /* Closing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Closing.swift; sourceTree = "<group>"; };
+		C9807E711F7BA4E46F4AAEA2 /* EspalierCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EspalierCore; path = EspalierCore; sourceTree = SOURCE_ROOT; };
+		EC5A9A1931932A5FF5574590 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A9ED8F44CB8BD6C96C3F9122 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D8A368E2CAC2EDA235D53D22 /* EspalierCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		302AEA0341C95AEA6C07F4AF /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				C9807E711F7BA4E46F4AAEA2 /* EspalierCore */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		42E22ED9347E06C2CB005308 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				2EC2C62661CC485C3D4C6B6C /* AboutView.swift */,
+				EC5A9A1931932A5FF5574590 /* AppIcon.icon */,
+				482FB09FDB2B62EECC3065E4 /* Assets.xcassets */,
+				6EEBE4DF4C2D1AE1A4CCF3DD /* Book.swift */,
+				C382C29876DD0180F87FCA01 /* BookTable.swift */,
+				C553A4490524AB66BB474AA3 /* Closing.swift */,
+				072B38FBCD7957FD25230CE9 /* EspalierApp.swift */,
+				142F7BB7A5A81A8A5E9AAD87 /* FrameDrawing.swift */,
+				84BC457AC3080A4CCFE00807 /* HelpView.swift */,
+				215927236345FEDC53E163AC /* Info.plist */,
+				6E2C459AB9841629B94AD6D2 /* InspectorView.swift */,
+				30823CBBB2EFB4A220BEC0D2 /* KeyScrolling.swift */,
+				91A8487E33FEB767A5C046DC /* Library.swift */,
+				7F14003CB0607FB8AEB8181C /* LookupSheet.swift */,
+				96E88627E8C652F9650970EF /* MainView.swift */,
+				0A3CD4AEDF4E97B5801935FD /* Workspace.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		597F9D9FFA8BFF50A4ACD903 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BAFE14D1D69503F3976B21C5 /* Espalier.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		82FF0A84DC9B5ADC81E9AFA8 = {
+			isa = PBXGroup;
+			children = (
+				42E22ED9347E06C2CB005308 /* App */,
+				302AEA0341C95AEA6C07F4AF /* Packages */,
+				597F9D9FFA8BFF50A4ACD903 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		88A4CE2598FB16B30AA9EC11 /* Espalier */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DBF49200F5DC10B06488130F /* Build configuration list for PBXNativeTarget "Espalier" */;
+			buildPhases = (
+				894E217AB1B45D8F80025883 /* Sources */,
+				654D2FC7E69D05EB98D974AD /* Resources */,
+				A9ED8F44CB8BD6C96C3F9122 /* Frameworks */,
+				08FCBEF3654DEC2BA9FECEB9 /* Bundle kepubify and licenses */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Espalier;
+			packageProductDependencies = (
+				EBA218C39C07749FBB8708C0 /* EspalierCore */,
+			);
+			productName = Espalier;
+			productReference = BAFE14D1D69503F3976B21C5 /* Espalier.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4139E8EE221BD92D207A7633 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					88A4CE2598FB16B30AA9EC11 = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 9E484BD100BF708DB706388A /* Build configuration list for PBXProject "Espalier" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 82FF0A84DC9B5ADC81E9AFA8;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				2E8AD5C26A7DF557D012A7FA /* XCLocalSwiftPackageReference "EspalierCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 597F9D9FFA8BFF50A4ACD903 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				88A4CE2598FB16B30AA9EC11 /* Espalier */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		654D2FC7E69D05EB98D974AD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6507DCD9A285138C8D7AFACF /* AppIcon.icon in Resources */,
+				FAF7FCA6298635A6972978A3 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		08FCBEF3654DEC2BA9FECEB9 /* Bundle kepubify and licenses */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Vendor/kepubify/kepubify",
+				"$(SRCROOT)/Vendor/kepubify/LICENSE",
+				"$(SRCROOT)/Vendor/ZIPFoundation/LICENSE",
+				"$(SRCROOT)/Vendor/kepubify/THIRD-PARTY-LICENSES.txt",
+				"$(SRCROOT)/LICENSE",
+			);
+			name = "Bundle kepubify and licenses";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/kepubify",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/kepubify LICENSE.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ZIPFoundation LICENSE.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/kepubify THIRD-PARTY-LICENSES.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Espalier Books LICENSE.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nwant=e9e1cb1fe9f2847fb04b6e268bc6cc691786240ec935f6bb37a56899d4cc4e27\nhave=$(/usr/bin/shasum -a 256 \"$SCRIPT_INPUT_FILE_0\" | /usr/bin/cut -d ' ' -f 1)\nif [ \"$have\" != \"$want\" ]; then echo \"error: kepubify is not the pinned v5.1.0 binary\"; exit 1; fi\n# Copied unchanged, so in this build the hash still matches inside the app. Tools/release signs it again for the download.\n/bin/cp -f \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n/bin/chmod 755 \"$SCRIPT_OUTPUT_FILE_0\"\n/bin/cp -f \"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_OUTPUT_FILE_1\"\n/bin/cp -f \"$SCRIPT_INPUT_FILE_2\" \"$SCRIPT_OUTPUT_FILE_2\"\n/bin/cp -f \"$SCRIPT_INPUT_FILE_3\" \"$SCRIPT_OUTPUT_FILE_3\"\n/bin/cp -f \"$SCRIPT_INPUT_FILE_4\" \"$SCRIPT_OUTPUT_FILE_4\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		894E217AB1B45D8F80025883 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0152D843A8822BB7D24565A9 /* AboutView.swift in Sources */,
+				BA20EA8EBE209015570DCA9A /* Book.swift in Sources */,
+				2335C9DA85B137A9C6753CBF /* BookTable.swift in Sources */,
+				307CAAF0654268E20571EC16 /* Closing.swift in Sources */,
+				AC646E434F4ABB2C73095AD9 /* EspalierApp.swift in Sources */,
+				0BBD23BEB01DE5291ADCF7EA /* FrameDrawing.swift in Sources */,
+				D7E3CCD9A90F38B559DAC382 /* HelpView.swift in Sources */,
+				B6653302833C3B5343FF45E0 /* InspectorView.swift in Sources */,
+				95D5E525633C10C25A968395 /* KeyScrolling.swift in Sources */,
+				F465DB381A678B6A5EE38331 /* Library.swift in Sources */,
+				D787918EC7FE22E4C8E5F2B4 /* LookupSheet.swift in Sources */,
+				099D31F8AAAF03F6A0AA6B60 /* MainView.swift in Sources */,
+				4DA126132AF152A0D374FB7C /* Workspace.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		B4FCF8779A97390749540760 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEPLOYMENT_POSTPROCESSING = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "io.demandinggeek.espalier-books";
+				PRODUCT_MODULE_NAME = Espalier;
+				PRODUCT_NAME = "Espalier Books";
+				SDKROOT = macosx;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = all;
+			};
+			name = Release;
+		};
+		C9F57F35E45508926FE1147E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 12;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		DAB8BCABF43D3183BE3D0842 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "io.demandinggeek.espalier-books";
+				PRODUCT_MODULE_NAME = Espalier;
+				PRODUCT_NAME = "Espalier Books";
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		DCBEBBD485C6263CEE6DFCC0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 12;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9E484BD100BF708DB706388A /* Build configuration list for PBXProject "Espalier" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C9F57F35E45508926FE1147E /* Debug */,
+				DCBEBBD485C6263CEE6DFCC0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DBF49200F5DC10B06488130F /* Build configuration list for PBXNativeTarget "Espalier" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DAB8BCABF43D3183BE3D0842 /* Debug */,
+				B4FCF8779A97390749540760 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		2E8AD5C26A7DF557D012A7FA /* XCLocalSwiftPackageReference "EspalierCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = EspalierCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		EBA218C39C07749FBB8708C0 /* EspalierCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = EspalierCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4139E8EE221BD92D207A7633 /* Project object */;
+}

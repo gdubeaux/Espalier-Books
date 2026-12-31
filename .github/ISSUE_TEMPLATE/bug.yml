@@ -1,0 +1,99 @@
+name: Report a bug
+description: Something in Espalier Books doesn't work as it should.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. One person maintains Espalier Books in their spare time, so an answer may take a while or not come.
+
+        **Please don't attach your Kobo's library, a backup of it, or a book.** The library can include your reading history and details of your Kobo account. This page is public.
+
+        If your Kobo stopped showing books after you added series, the [README](https://github.com/gdubeaux/Espalier-Books#how-to-go-back-to-a-backup) and the app's Help explain how to go back to a backup.
+
+        For a security problem, please don't use this form. See [SECURITY](https://github.com/gdubeaux/Espalier-Books/blob/main/SECURITY.md).
+  - type: input
+    id: kobo-model
+    attributes:
+      label: Kobo model
+      description: The name on the box or in your Kobo account. If the bug has nothing to do with a Kobo, write "No Kobo".
+      placeholder: Kobo Libra Colour
+    validations:
+      required: true
+  - type: input
+    id: kobo-software
+    attributes:
+      label: Kobo software version
+      description: On the Kobo, tap More, Settings, Device information. Copy only the software version, not the serial number. Without a Kobo, write "No Kobo".
+      placeholder: 4.23.15444
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Espalier Books version
+      description: In the Espalier Books menu, choose About Espalier Books. Copy the number in parentheses too.
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      description: In the Apple menu, choose About This Mac.
+      placeholder: "27.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: action
+    attributes:
+      label: What were you doing?
+      options:
+        - Installing or opening Espalier Books
+        - Opening or editing books
+        - Looking up series online
+        - Saving a copy
+        - Copying books to the Kobo
+        - Adding series to the Kobo's library
+        - Using Fix after the Kobo renamed a book
+        - Going back to a backup
+        - Ejecting the Kobo
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the exact words of any message, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps that show the problem
+      placeholder: |
+        1. Open…
+        2. Choose…
+        3. See…
+    validations:
+      required: true
+  - type: dropdown
+    id: kobo-state
+    attributes:
+      label: Does your Kobo still show your books?
+      options:
+        - "Yes"
+        - "Some are missing"
+        - "No"
+        - "I haven't checked"
+        - "No Kobo was involved"
+    validations:
+      required: true
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send this
+      options:
+        - label: I haven't attached my Kobo's library, a backup of it, or a book. My serial number and email address aren't in the text or the screenshots.
+          required: true

@@ -1,0 +1,575 @@
+#!/usr/bin/python3 -I
+"""Makes the app that people download, in steps that each stop at the first fault.
+
+    Tools/release build --commit <full SHA> --words <file>    builds, signs and checks the app, and makes a zip for Apple's check
+    Tools/release send --sha256 <of that zip> --profile <name>    sends it to Apple, once
+    Tools/release status --profile <name>    asks Apple for the answer
+    Tools/release finish --words <file>    adds Apple's ticket, checks everything again, and makes the zip for people
+
+`build --dry-run` does the same without a certificate, asks nobody, and makes a file that can't be released. Only the maintainer has
+the certificate, so the other steps are only for them. Everything goes into a new folder in build/release.
+
+<file> is the list of private words for Tools/check-release. <name> is a sign-in that `notarytool store-credentials` put in the
+keychain. This script never asks for a password, and never shows whose certificate it is.
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import plistlib
+import re
+import subprocess
+import sys
+import zipfile
+
+ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+SOURCES = "EspalierCore/Sources/EspalierCore"
+APP = "Espalier Books.app"
+PROGRAM = "Contents/MacOS/Espalier Books"
+HELPER = "Contents/Helpers/kepubify"
+TICKET = "Contents/CodeResources"
+# Xcode says this about every app without App Intents.
+KNOWN_WARNING = "Metadata extraction skipped, no AppIntents.framework dependency found"
+PROGRAM_STARTS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xce\xfa\xed\xfe", b"\xbe\xba\xfe\xca")
+
+
+class Stop(Exception):
+    """A fault. Its text is for the person who runs this."""
+
+
+def surroundings():
+    """What other programs get to know. Many of them change what they do because of a variable, such as Xcode with
+    XCODE_XCCONFIG_FILE and git with GIT_DIR, so they get only these."""
+    kept = {name: os.environ[name] for name in ["HOME", "USER", "TMPDIR", "DEVELOPER_DIR"] if name in os.environ}
+    return {**kept, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+
+
+def run(*arguments):
+    """The only way to another program. Returns its status, what it said, and what it said about faults."""
+    result = subprocess.run(arguments, cwd=ROOT, env=surroundings(), stdin=subprocess.DEVNULL, capture_output=True)
+    return result.returncode, result.stdout.decode("utf-8", "replace"), result.stderr.decode("utf-8", "replace")
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def read(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as file:
+        return file.read()
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for part in iter(lambda: file.read(1 << 20), b""):
+            digest.update(part)
+    return digest.hexdigest()
+
+
+# What the code says. Nothing of it is written down here a second time.
+
+def find(pattern, path):
+    found = re.findall(pattern, read(path), re.M | re.S)
+    if len(found) != 1:
+        raise Stop("%s doesn't say this once: %s" % (path, pattern))
+    return found[0]
+
+
+class Constants:
+    def __init__(self):
+        self.version = find(r'^ +MARKETING_VERSION: "([0-9.]+)"$', "project.yml")
+        self.build = find(r'^ +CURRENT_PROJECT_VERSION: "([0-9]+)"$', "project.yml")
+        self.identifier = find(r'static let identifier = "([A-Za-z0-9.-]+)"', SOURCES + "/AppInfo.swift")
+        self.helper_sha256 = find(r'static let pinnedSHA256 = "([0-9a-f]{64})"', SOURCES + "/Kepubify.swift")
+        self.helper_version = find(r'static let version = "v([0-9.]+)"', SOURCES + "/Kepubify.swift")
+        check = SOURCES + "/HelperCheck.swift"
+        self.team = find(r'static let team = "([A-Z0-9]*)"', check)
+        name = find(r'static let identifier = "([^\n]+)"$', check)
+        self.helper = name.replace(r"\(AppInfo.identifier)", self.identifier).replace(
+            r'\(Kepubify.version.trimmingPrefix("v"))', self.helper_version)
+        text = find(r'team\.isEmpty \? nil : """\n(.*?)\n +"""', check)
+        text = " ".join(line.strip().rstrip("\\").strip() for line in text.split("\n"))
+        self.requirement = text.replace(r"\(identifier)", self.helper).replace(r"\(team)", self.team)
+        if "\\" in self.helper + self.requirement:
+            raise Stop("%s names the helper in a way that this script can't read." % check)
+
+
+# What the app is made of
+
+def check_commit(commit):
+    """The files are exactly those of this commit, and nothing else can get into the app."""
+    if head() != commit:
+        raise Stop("Another commit is checked out.")
+    status, changed, _ = run("/usr/bin/git", "status", "--porcelain", "--untracked-files=all")
+    if status != 0 or changed.strip():
+        raise Stop("There are files that aren't in this commit:\n" + changed.rstrip())
+    # git can be told not to look at a file.
+    status, listed, _ = run("/usr/bin/git", "ls-files", "-v")
+    if status != 0 or any(line[:1] != "H" for line in listed.splitlines()):
+        raise Stop("git was told to overlook changes in some files. `git ls-files -v` shows them.")
+    # It says nothing about files that .gitignore names, but Swift would still build them.
+    status, ignored, _ = run("/usr/bin/git", "status", "--porcelain", "--ignored", "--", "App", "EspalierCore/Sources", "Vendor")
+    if status != 0 or ignored.strip():
+        raise Stop("There are files that git ignores among the sources:\n" + ignored.rstrip())
+
+
+def check_packages(xcode):
+    """A tag can be moved to another commit. So what Xcode took must be the commits in Package.resolved, and nothing else."""
+    try:
+        wanted = [{"name": pin["identity"], "from": pin["location"], "commit": pin["state"]["revision"]}
+                  for pin in json.loads(read("EspalierCore/Package.resolved"))["pins"]]
+        with open(os.path.join(xcode, "SourcePackages/workspace-state.json"), encoding="utf-8") as file:
+            state = json.load(file)["object"]
+        taken = [{"name": one["packageRef"]["identity"], "from": one["packageRef"]["location"],
+                  "commit": one["state"].get("checkoutState", {}).get("revision")} for one in state["dependencies"]]
+        others = len(state.get("artifacts", [])) + len(state.get("prebuilts", []))
+    except (OSError, ValueError, KeyError):
+        raise Stop("It can't be read which packages Xcode took.")
+    if others or sorted(taken, key=str) != sorted(wanted, key=str):
+        raise Stop("Xcode took other packages than those in EspalierCore/Package.resolved: %s" % (", ".join("%(name)s %(commit)s" % one for one in taken) or "none"))
+    for one in taken:
+        say("  %(name)s: the commit in Package.resolved, %(commit)s" % one)
+    return taken
+
+
+# The app, looked at from outside
+
+def files(app):
+    """Every file and link in the app: its rights, and what's in it."""
+    found = {}
+    for folder, folders, names in os.walk(app):
+        for name in names + [name for name in folders if os.path.islink(os.path.join(folder, name))]:
+            path = os.path.join(folder, name)
+            shown = os.path.relpath(path, app)
+            if os.path.islink(path):
+                found[shown] = {"link": os.readlink(path)}
+            else:
+                found[shown] = {"sha256": sha256(path), "size": os.path.getsize(path), "rights": "%o" % (os.stat(path).st_mode & 0o777)}
+    return found
+
+
+def compare(expected, app, new=()):
+    """`new` are files that may be there now and weren't before."""
+    now = files(app)
+    different = sorted(name for name in set(expected) | set(now) if expected.get(name) != now.get(name) and not (name in new and name not in expected))
+    if different:
+        raise Stop("The app isn't the same as before: %s" % ", ".join(different[:5]))
+
+
+def check_contents(app, constants):
+    with open(os.path.join(app, "Contents/Info.plist"), "rb") as file:
+        info = plistlib.load(file)
+    for key, wanted in [("CFBundleShortVersionString", constants.version), ("CFBundleVersion", constants.build), ("CFBundleIdentifier", constants.identifier)]:
+        if info.get(key) != wanted:
+            raise Stop("The app's %s is %s and not %s. Run xcodegen generate." % (key, info.get(key), wanted))
+    programs = []
+    for name in files(app):
+        path = os.path.join(app, name)
+        if not os.path.islink(path):
+            with open(path, "rb") as file:
+                if file.read(4) in PROGRAM_STARTS:
+                    programs.append(name)
+    if sorted(programs) != sorted([PROGRAM, HELPER]):
+        raise Stop("The app has other programs in it than it should: %s" % ", ".join(sorted(programs)))
+
+
+def sign(path, identifier, dry):
+    options = ["--sign", "-", "--timestamp=none"] if dry else ["--sign", "Developer ID Application", "--timestamp"]
+    status, _, fault = run("/usr/bin/codesign", "--force", "--options", "runtime", "--identifier", identifier, *options, path)
+    if status == 0:
+        return
+    # What codesign says can hold the name in the certificate.
+    if "ambiguous" in fault:
+        raise Stop("There is more than one Developer ID Application certificate in the keychain. Only one can stay there while this runs.")
+    if "no identity found" in fault:
+        raise Stop("There is no Developer ID Application certificate in the keychain. Without one, only --dry-run works.")
+    if "timestamp" in fault:
+        raise Stop("Apple's time server didn't answer, so there is no date for the signature. Check the connection, and build again later.")
+    if "errSecInternalComponent" in fault or "interaction is not allowed" in fault:
+        raise Stop("The certificate's key can't be used. The keychain is probably locked. Unlock it, and run this in a Terminal window on this Mac.")
+    raise Stop("codesign couldn't sign %s (status %d). It can name the certificate, so its words aren't shown here." % (os.path.basename(path), status))
+
+
+def check_signatures(app, constants, dry):
+    """macOS finds both valid, and the helper passes the check that the app itself makes before each run."""
+    helper = os.path.join(app, HELPER)
+    if run("/usr/bin/codesign", "--verify", "--strict", "--deep", app)[0] != 0:
+        raise Stop("The app's signature isn't valid.")
+    if run("/usr/bin/codesign", "--verify", "--strict", '-R=identifier "%s"' % constants.helper, helper)[0] != 0:
+        raise Stop("The helper's signature isn't valid.")
+    passed = run("/usr/bin/codesign", "--verify", "--strict", "-R=" + constants.requirement, helper)[0] == 0
+    if passed == dry:
+        raise Stop("The helper passes the app's check without a certificate." if dry else "The app would refuse its helper.")
+    say("  signatures: valid" + (". The app refuses this helper, which is right without a certificate" if dry else ", and the app accepts its helper"))
+    for name, identifier in [(PROGRAM, constants.identifier), (HELPER, constants.helper)]:
+        check_signature(app if name == PROGRAM else helper, os.path.basename(name), identifier, constants, dry)
+
+
+def check_signature(path, name, identifier, constants, dry):
+    status, _, about = run("/usr/bin/codesign", "-d", "--verbose=4", path)
+    if status != 0:
+        raise Stop("The signature of %s can't be read." % name)
+
+    def value(key):
+        found = re.search(r"^%s=(.*)$" % key, about, re.M)
+        return found.group(1) if found else None
+
+    flags = re.search(r"^CodeDirectory .*flags=0x([0-9a-f]+)", about, re.M)
+    if not flags or not int(flags.group(1), 16) & 0x10000:
+        raise Stop("%s doesn't have the hardened runtime." % name)
+    if value("Identifier") != identifier:
+        raise Stop("%s is signed as something else than %s." % (name, identifier))
+    status, rights, _ = run("/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", path)
+    if status != 0 or (rights.strip() and plistlib.loads(rights.encode())):
+        raise Stop("%s has entitlements, and it must have none." % name)
+    ours = value("TeamIdentifier") == constants.team and (value("Authority") or "").startswith("Developer ID Application: ")
+    dated = value("Timestamp") is not None
+    if dry:
+        if ours or dated:
+            raise Stop("%s has a real signature, in a dry run." % name)
+        say("  %s: hardened runtime, no entitlements. No Developer ID and no date from Apple, because it's a dry run" % name)
+        return
+    if not ours:
+        raise Stop("%s isn't signed with our Developer ID." % name)
+    if not dated:
+        raise Stop("%s has no date from Apple in its signature." % name)
+    say("  %s: hardened runtime, no entitlements. Developer ID, our team: yes. Date from Apple: yes" % name)
+
+
+def check_release(app, words):
+    choice = ["--words", os.path.abspath(words)] if words else ["--no-words"]
+    status, output, _ = run("/usr/bin/python3", "-I", os.path.join(ROOT, "Tools/check-release"), app, *choice)
+    for line in output.splitlines():
+        if not line.startswith("Skipped inside"):
+            say("  " + line)
+    if status != 0:
+        raise Stop("Tools/check-release says no.")
+
+
+def make_zip(app, path):
+    status, _, _ = run("/usr/bin/ditto", "-c", "-k", "--keepParent", app, path)
+    if status != 0:
+        raise Stop("The zip couldn't be made.")
+    with zipfile.ZipFile(path) as archive:
+        names = [name for name in archive.namelist() if not name.startswith(APP + "/") or os.path.basename(name).startswith("._")]
+    if names:
+        raise Stop("The zip has something in it beside the app: %s" % ", ".join(names[:5]))
+
+
+def unpack(path, folder):
+    os.mkdir(folder)
+    if run("/usr/bin/ditto", "-x", "-k", path, folder)[0] != 0:
+        raise Stop("The zip can't be unpacked.")
+    return os.path.join(folder, APP)
+
+
+def copy(app, to):
+    if run("/usr/bin/ditto", app, to)[0] != 0:
+        raise Stop("The app couldn't be copied.")
+
+
+# The folder of a release, and its record
+
+def release_folder(constants, commit, dry=False):
+    return os.path.join(ROOT, "build/release", "%s-%s-%s" % (constants.version, constants.build, commit[:12]) + ("-dry-run" if dry else ""))
+
+
+def head():
+    status, output, _ = run("/usr/bin/git", "rev-parse", "HEAD")
+    if status != 0:
+        raise Stop("This isn't a clone of the repository.")
+    return output.strip()
+
+
+def write_record(folder, record):
+    """All of it or nothing, and on the disk before anything else happens."""
+    path = os.path.join(folder, "record.json")
+    with open(path + ".new", "w", encoding="utf-8") as file:
+        json.dump(record, file, indent=2, sort_keys=True, ensure_ascii=False)
+        file.write("\n")
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(path + ".new", path)
+
+
+def open_record():
+    """The release that was built from the commit that is checked out."""
+    constants, commit = Constants(), head()
+    folder = release_folder(constants, commit)
+    if not os.path.isfile(os.path.join(folder, "record.json")):
+        if os.path.isdir(release_folder(constants, commit, dry=True)):
+            raise Stop("There is only a dry run of this commit, and that can't be released.")
+        raise Stop("There is no finished build of this commit. Tools/release build makes one.")
+    with open(os.path.join(folder, "record.json"), encoding="utf-8") as file:
+        record = json.load(file)
+    if record["dry_run"] or record["commit"] != commit:
+        raise Stop("This is a dry run or a build of another commit, and can't be released.")
+    return constants, folder, record
+
+
+# The four steps
+
+def build(options):
+    dry = options.dry_run
+    if options.no_words and not dry:
+        raise Stop("--no-words is only for a dry run.")
+    if not options.no_words and not options.words:
+        raise Stop("Give the list of private words with --words.")
+    if options.words and not os.path.isfile(options.words):
+        raise Stop("The list of private words isn't there.")
+
+    say("1. The commit")
+    if not re.fullmatch(r"[0-9a-f]{40}", options.commit):
+        raise Stop("The commit has to be its full SHA, 40 characters.")
+    check_commit(options.commit)
+
+    say("2. The names and numbers in the code")
+    constants = Constants()
+    say("  version %s (%s), kepubify %s" % (constants.version, constants.build, constants.helper_version))
+    if not constants.team:
+        if not dry:
+            raise Stop("The Team ID in HelperCheck.swift is empty, so the app would refuse its helper.")
+        say("  WARNING: the Team ID is empty. A real build would stop here.")
+
+    say("3. The tests of Tools/check-release")
+    if run("/usr/bin/python3", "-I", os.path.join(ROOT, "Tools/test-check-release"))[0] != 0:
+        raise Stop("Tools/test-check-release fails.")
+
+    say("4. A clean build")
+    folder = release_folder(constants, options.commit, dry)
+    if os.path.lexists(folder):
+        raise Stop("There is already a build of this commit in %s. Move it away first." % os.path.relpath(folder, ROOT))
+    os.makedirs(folder)
+    status, xcode, _ = run("/usr/bin/xcodebuild", "-version")
+    if status != 0:
+        raise Stop("Xcode doesn't say which version it is.")
+    xcode = ", ".join(xcode.split("\n")).strip(", ")
+    say("  " + xcode)
+    jobs = ["-jobs", str(options.jobs)] if options.jobs else []
+    status, output, fault = run("/usr/bin/xcodebuild", "-project", "Espalier.xcodeproj", "-scheme", "Espalier", "-configuration", "Release",
+                                "-derivedDataPath", os.path.join(folder, "xcode"), *jobs, "build")
+    with open(os.path.join(folder, "build.log"), "w", encoding="utf-8") as file:
+        file.write(output + fault)
+    log = os.path.relpath(os.path.join(folder, "build.log"), ROOT)
+    if status != 0:
+        raise Stop("The build failed. The reasons are in %s." % log)
+    if any("warning: " in line and KNOWN_WARNING not in line for line in (output + fault).splitlines()):
+        raise Stop("The build has warnings. They are in %s." % log)
+    # Again, because a file can change while Xcode builds.
+    check_commit(options.commit)
+    packages = check_packages(os.path.join(folder, "xcode"))
+    app = os.path.join(folder, APP)
+    copy(os.path.join(folder, "xcode/Build/Products/Release", APP), app)
+    check_contents(app, constants)
+
+    say("5. The helper")
+    helper = os.path.join(app, HELPER)
+    if sha256(helper) != constants.helper_sha256:
+        raise Stop("The helper in the app isn't the one from kepubify's makers.")
+    say("  the exact file from kepubify's makers")
+
+    say("6. Signing")
+    # From the inside out. The app's signature covers the helper's.
+    sign(helper, constants.helper, dry)
+    sign(app, constants.identifier, dry)
+
+    say("7 and 8. The signatures")
+    check_signatures(app, constants, dry)
+
+    say("9. Tools/check-release")
+    check_release(app, options.words)
+
+    say("10. The zip")
+    path = os.path.join(folder, "Espalier-Books-%s-%s.zip" % (constants.version, "dry-run" if dry else "for-Apple"))
+    whole = files(app)
+    try:
+        make_zip(app, path)
+        unpacked = unpack(path, os.path.join(folder, "unpacked"))
+        compare(whole, unpacked)
+        check_signatures(unpacked, constants, dry)
+        if dry:
+            # Only Apple's ticket would change that.
+            if run("/usr/sbin/spctl", "--assess", "--type", "execute", app)[0] == 0:
+                raise Stop("macOS accepts this app, though Apple has never seen it.")
+            say("  macOS refuses to open it as a download, which is right before Apple's check")
+        record = {"commit": options.commit, "version": constants.version, "build": constants.build, "dry_run": dry,
+                  "private_words_checked": bool(options.words), "xcode": xcode, "packages": packages, "files": whole,
+                  "zip": {"name": os.path.basename(path), "sha256": sha256(path), "size": os.path.getsize(path)}}
+        write_record(folder, record)
+    except BaseException:
+        if os.path.exists(path):
+            os.remove(path)
+        raise
+    say("11. The record: %s" % os.path.relpath(os.path.join(folder, "record.json"), ROOT))
+    say("  %s, %d bytes" % (record["zip"]["name"], record["zip"]["size"]))
+    say("  SHA-256 %s" % record["zip"]["sha256"])
+    say("DRY RUN: this file can't be released." if dry else "Nothing was sent to anyone. This zip is only for Apple's check, not for people.")
+
+
+def notarytool(command, profile, *arguments):
+    """Apple's answer, or None. What notarytool says can hold an account, so it's never shown."""
+    status, output, _ = run("/usr/bin/xcrun", "notarytool", command, *arguments, "--keychain-profile", profile, "--output-format", "json")
+    try:
+        return json.loads(output) if status == 0 else None
+    except ValueError:
+        return None
+
+
+def send(options):
+    """Sends the file to Apple. Only the maintainer decides that."""
+    _, folder, record = open_record()
+    path = os.path.join(folder, record["zip"]["name"])
+    if options.sha256 != record["zip"]["sha256"]:
+        raise Stop("That isn't the SHA-256 of the zip in the record.")
+    if not os.path.isfile(path) or sha256(path) != options.sha256:
+        raise Stop("The zip isn't the one that was built. Nothing was sent.")
+    if "sending" in record:
+        if "id" in record:
+            raise Stop("This file was sent before. Ask for the answer with Tools/release status.")
+        raise Stop("This file was being sent before, and the answer never came. It may have arrived, so it isn't sent again. Tools/release status asks Apple.")
+    if notarytool("history", options.profile) is None:
+        raise Stop("Apple can't be asked with this sign-in. Check its name and the connection. Nothing was sent.")
+    # Two of these can run at once, and only one can make this file. It stays.
+    try:
+        os.close(os.open(os.path.join(folder, "sending"), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+    except FileExistsError:
+        raise Stop("Another Tools/release send has begun with this file, so this one sends nothing. Ask with Tools/release status.")
+    record["sending"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    write_record(folder, record)
+    say("Sending %s to Apple. This happens only once." % record["zip"]["name"])
+    answer = notarytool("submit", options.profile, path)
+    if not answer or not answer.get("id"):
+        raise Stop("Apple's answer didn't come. The file may have arrived, so don't send it again. Tools/release status asks Apple.")
+    record["id"] = answer["id"]
+    write_record(folder, record)
+    say("Sent. Its ID is %s. Ask for the answer with Tools/release status." % answer["id"])
+
+
+def status(options):
+    _, folder, record = open_record()
+    if "sending" not in record:
+        raise Stop("This file was never sent.")
+    if "id" not in record:
+        answer = notarytool("history", options.profile)
+        if answer is None:
+            raise Stop("Apple can't be asked with this sign-in. Check its name and the connection.")
+        # Apple's clock and this Mac's can differ a little.
+        start = datetime.datetime.strptime(record["sending"], "%Y-%m-%dT%H:%M:%SZ") - datetime.timedelta(minutes=5)
+        found = [entry["id"] for entry in answer.get("history", [])
+                 if entry.get("name") == record["zip"]["name"] and entry.get("createdDate", "")[:19] >= start.strftime("%Y-%m-%dT%H:%M:%S")]
+        if len(found) != 1:
+            raise Stop("Apple knows %d files with this name since then, so it isn't clear if this one arrived. Don't send it again before that is clear." % len(found))
+        record["id"] = found[0]
+        write_record(folder, record)
+        say("The file did arrive. Its ID is %s." % found[0])
+    answer = notarytool("info", options.profile, record["id"])
+    if not answer or not answer.get("status"):
+        raise Stop("Apple's answer can't be read. Ask again later.")
+    record["status"] = answer["status"]
+    write_record(folder, record)
+    if answer["status"] == "In Progress":
+        say("Apple is still working on it. Ask again later.")
+        return
+    log = notarytool("log", options.profile, record["id"])
+    if log is None:
+        say("  Apple's remarks can't be read now. Tools/release status asks for them again.")
+    for issue in (log or {}).get("issues") or []:
+        say("  %s: %s" % (issue.get("path"), issue.get("message")))
+    if answer["status"] != "Accepted":
+        raise Stop("Apple refused it (%s). This build ends here." % answer["status"])
+    say("Accepted. The next step is Tools/release finish.")
+
+
+def check_ticket(app):
+    if run("/usr/bin/xcrun", "stapler", "validate", app)[0] != 0:
+        raise Stop("Apple's ticket in the app isn't valid.")
+    result, output, fault = run("/usr/sbin/spctl", "--assess", "--type", "execute", "--verbose=2", app)
+    if result != 0 or "source=Notarized Developer ID" not in (output + fault).splitlines():
+        raise Stop("macOS wouldn't open this app as a download.")
+    say("  macOS accepts it: Notarized Developer ID")
+
+
+def finish(options):
+    constants, folder, record = open_record()
+    if not os.path.isfile(options.words):
+        raise Stop("The list of private words isn't there.")
+    if record.get("status") != "Accepted":
+        raise Stop("Apple hasn't accepted this file, or Tools/release status hasn't asked yet.")
+    if "ready" in record:
+        raise Stop("It's finished already: %s, SHA-256 %s" % (record["ready"]["name"], record["ready"]["sha256"]))
+    # The checks below come from these files.
+    check_commit(record["commit"])
+    say("1. The app that Apple has checked")
+    compare(record["files"], os.path.join(folder, APP))
+    # An attempt that failed stays beside this one.
+    work = next(path for path in (os.path.join(folder, "finish-%d" % number) for number in range(1, 1000)) if not os.path.lexists(path))
+    os.mkdir(work)
+    app = os.path.join(work, APP)
+    copy(os.path.join(folder, APP), app)
+    say("2. Apple's ticket")
+    if run("/usr/bin/xcrun", "stapler", "staple", app)[0] != 0:
+        raise Stop("Apple's ticket couldn't be added. That can be tried again.")
+
+    def check(app):
+        compare(record["files"], app, new=[TICKET])
+        check_signatures(app, constants, False)
+        check_ticket(app)
+
+    say("3. Every check again")
+    check(app)
+    check_release(app, options.words)
+    say("4. The zip for people")
+    path = os.path.join(work, "Espalier-Books-%s.zip" % record["version"])
+    # It gets its name only after the last check. Until then nobody can take it for the finished one, whatever ends this script.
+    unchecked = path + ".unchecked"
+    whole = files(app)
+    try:
+        make_zip(app, unchecked)
+        unpacked = unpack(unchecked, os.path.join(work, "unpacked"))
+        compare(whole, unpacked)
+        check(unpacked)
+        os.rename(unchecked, path)
+        record["ready"] = {"name": os.path.relpath(path, folder), "sha256": sha256(path), "size": os.path.getsize(path), "files": whole}
+        write_record(folder, record)
+    except BaseException:
+        for one in [unchecked, path]:
+            if os.path.exists(one):
+                os.remove(one)
+        raise
+    say("READY: %s" % os.path.relpath(path, ROOT))
+    say("  %d bytes, SHA-256 %s" % (record["ready"]["size"], record["ready"]["sha256"]))
+
+
+def main(arguments):
+    parser = argparse.ArgumentParser(description="Makes the app that people download.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    one = commands.add_parser("build", help="builds, signs and checks the app")
+    one.add_argument("--commit", required=True, help="the full SHA of the commit that is checked out")
+    one.add_argument("--words", metavar="FILE", help="the list of private words for Tools/check-release")
+    one.add_argument("--no-words", action="store_true", help="only with --dry-run")
+    one.add_argument("--dry-run", action="store_true", help="without a certificate. The result can't be released")
+    one.add_argument("--jobs", type=int, help="how much Xcode does at once")
+    one.set_defaults(action=build)
+    one = commands.add_parser("send", help="sends the file to Apple, once. Only the maintainer decides that")
+    one.add_argument("--sha256", required=True, help="of the zip that build has made")
+    one.add_argument("--profile", required=True, help="the name of the sign-in in the keychain")
+    one.set_defaults(action=send)
+    one = commands.add_parser("status", help="asks Apple for the answer")
+    one.add_argument("--profile", required=True)
+    one.set_defaults(action=status)
+    one = commands.add_parser("finish", help="adds Apple's ticket and makes the zip for people")
+    one.add_argument("--words", metavar="FILE", required=True)
+    one.set_defaults(action=finish)
+    options = parser.parse_args(arguments)
+    try:
+        options.action(options)
+    except Stop as fault:
+        say("STOP: %s" % fault)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

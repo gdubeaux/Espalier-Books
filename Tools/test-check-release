@@ -1,0 +1,158 @@
+#!/usr/bin/python3 -I
+"""Tests check-release on made-up apps. Each has one thing in it that must be found, and nothing else."""
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import os
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "check-release")
+loader = importlib.machinery.SourceFileLoader("check_release", SCRIPT)
+tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("check_release", loader))
+loader.exec_module(tool)
+
+PROGRAM = b"\xcf\xfa\xed\xfe and the rest of a program\x00"
+# In parts, so that no real check of this repository trips over this file.
+HOME = "/Us" + "ers/"
+TEMPORARY = "/private" + "/tmp/x"
+
+
+class CheckRelease(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.app = os.path.join(self.folder, "Made Up.app")
+        # A made-up program has no real signature.
+        self.rights = {}
+        real = tool.entitlements
+        tool.entitlements = lambda path: self.rights
+        self.addCleanup(setattr, tool, "entitlements", real)
+        self.write("Contents/Info.plist", b"<plist/>")
+        self.write("Contents/MacOS/Made Up", PROGRAM)
+        self.write("Contents/Resources/Assets.car", b"BOMStore")
+        self.words = os.path.join(self.folder, "list.txt")
+        with open(self.words, "w", encoding="utf-8") as file:
+            file.write("first\n\nQuittenbaum\n")
+
+    def write(self, path, data):
+        path = os.path.join(self.app, path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as file:
+            file.write(data)
+
+    def run_tool(self, *options):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = tool.main([self.app] + list(options))
+        return status, output.getvalue()
+
+    def expect(self, *found):
+        status, output = self.run_tool("--words", self.words)
+        self.assertEqual([line for line in output.splitlines() if line.startswith("FOUND")], ["FOUND: " + text for text in found])
+        self.assertEqual(status, 1 if found else 0, output)
+        return output
+
+    def test_a_clean_app_passes(self):
+        # What the app may contain: its page, and texts that only look a little like the ones that are looked for.
+        self.write("Contents/Resources/a.txt", tool.PAGE.encode() + b"\x00 /Volumes/%\x40 N12345 a\x40b \x40main.actor kobo-backups")
+        output = self.expect()
+        self.assertIn("Can't look inside: Contents/Resources/Assets.car", output)
+        self.assertIn("Private words skipped inside longer words: 0\n", output)
+
+    def test_each_text(self):
+        account = tool.ACCOUNT.pw_name
+        planted = [
+            (HOME + "someone/x.swift", "a home path"),
+            ("/opt/%s/x" % account, "the account name in a path"),
+            (TEMPORARY, "a temporary folder or a drive"), ("/var/folders/ab/x", "a temporary folder or a drive"),
+            ("/Volumes/Disk/x", "a temporary folder or a drive"),
+            ("some.one\x40example.com", "a mail address"),
+            ("N000000000000", "a Kobo's serial number"),
+            ("io.example.kobo-debug", "the folder of debug builds"),
+            ("a QUITTENBAUM.", "a private word (line 3 of list.txt)"),
+        ]
+        for text, kind in planted:
+            for data in [text.encode(), text.encode("utf-16-le"), b"\x01" + text.encode("utf-16-be"), b"\x00\xff" + text.encode() + b"\x00"]:
+                with self.subTest(text=text, data=data[:8]):
+                    self.write("Contents/Resources/a.bin", b"\x07 before \x07" + data + b"\x07")
+                    self.assertNotIn("uittenbaum", self.expect("Contents/Resources/a.bin: " + kind).lower())
+
+    def test_counts(self):
+        self.write("Contents/Resources/a.bin", (HOME + "a " + HOME + "b").encode())
+        self.expect("Contents/Resources/a.bin: a home path, 2 times")
+
+    def test_a_private_word_inside_a_longer_one(self):
+        # Part of an ordinary word, as "art" is of "start".
+        self.write("Contents/Resources/a.txt", b"aquittenbaum AQUITTENBAUMS" + "aquittenbaum".encode("utf-16-le"))
+        self.write("Contents/Resources/b.txt", b"aquittenbaum quittenbaum")
+        output = self.expect("Contents/Resources/b.txt: a private word (line 3 of list.txt)")
+        # What it skips is said, so that you can look for yourself.
+        self.assertIn("Skipped inside longer words: Contents/Resources/a.txt: a private word (line 3 of list.txt), 3 times\n", output)
+        self.assertIn("Skipped inside longer words: Contents/Resources/b.txt: a private word (line 3 of list.txt)\n", output)
+        self.assertIn("Private words skipped inside longer words: 4\n", output)
+        self.assertNotIn("uittenbaum", output.lower())
+        os.remove(os.path.join(self.app, "Contents/Resources/b.txt"))
+        for text in ["quittenbaumKit", "myQuittenbaum", "5Quittenbaum", "_quittenbaum", "x-quittenbaum"]:
+            for order in ["utf-8", "utf-16-le", "utf-16-be"]:
+                with self.subTest(text=text, order=order):
+                    self.write("Contents/Resources/a.txt", b"\x00\x00" + text.encode(order))
+                    self.expect("Contents/Resources/a.txt: a private word (line 3 of list.txt)")
+
+    def test_an_allowed_text(self):
+        page = "https://example.com/%s/Page" % tool.ACCOUNT.pw_name
+        allowed = tool.ALLOWED
+        tool.ALLOWED = {page: "a made-up page"}
+        self.addCleanup(setattr, tool, "ALLOWED", allowed)
+        self.write("Contents/Resources/a.txt", page.encode())
+        self.expect()
+        # It only starts the same.
+        self.write("Contents/Resources/a.txt", (page + "-Private").encode())
+        self.expect("Contents/Resources/a.txt: the account name in a path")
+
+    def test_each_kind_of_file(self):
+        kind = ": a book, a library, a disk image or an archive"
+        for name, data in [("a.epub", b"x"), ("a.SQLITE", b"x"), ("a.sqlite-wal", b"x"), ("a.dmg", b"x"), ("a.zip", b"x"),
+                           ("a.bin", b"PK\x03\x04x"), ("b.bin", b"SQLite format 3\x00x")]:
+            with self.subTest(name=name):
+                path = "Contents/Resources/" + name
+                self.write(path, data)
+                self.expect(path + kind)
+                os.remove(os.path.join(self.app, path))
+
+    def test_names_and_links(self):
+        self.write("Contents/Resources/quittenbaum.txt", b"x")
+        self.expect("Contents/Resources/quittenbaum.txt: a private word (line 3 of list.txt)")
+        os.remove(os.path.join(self.app, "Contents/Resources/quittenbaum.txt"))
+        os.symlink(TEMPORARY, os.path.join(self.app, "Contents/link"))
+        self.expect("Contents/link: a temporary folder or a drive")
+
+    def test_the_signature(self):
+        self.rights = {"com.apple.security.get-task-allow": True}
+        self.expect("Contents/MacOS/Made Up: get-task-allow in the signature")
+        self.rights = {"com.apple.security.get-task-allow": False}
+        self.expect()
+        self.rights = None
+        self.expect("Contents/MacOS/Made Up: a signature that can't be read")
+
+    def test_says_if_words_are_not_checked(self):
+        status, output = self.run_tool()
+        self.assertEqual(status, 2)
+        self.assertIn("STOP: private words can't be checked without a list.", output)
+        status, output = self.run_tool("--no-words")
+        self.assertEqual(status, 0)
+        self.assertIn("Private words were NOT checked", output)
+        open(self.words, "w").close()
+        self.assertEqual(self.run_tool("--words", self.words)[0], 2)
+
+    def test_needs_an_app(self):
+        self.app = self.folder
+        self.assertEqual(self.run_tool("--no-words")[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

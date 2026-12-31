@@ -1,0 +1,181 @@
+#!/usr/bin/python3 -I
+"""Looks through a finished app for things that must never be in a release, and fails if it finds one.
+
+    Tools/check-release "build/Build/Products/Release/Espalier Books.app" --words /path/to/private-words.txt
+
+The words are a text file with one word a line. It stays outside this repository, and the words are never printed. Without such a
+file, say so with --no-words.
+"""
+import argparse
+import os
+import plistlib
+import pwd
+import re
+import subprocess
+import sys
+
+APP_INFO = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../EspalierCore/Sources/EspalierCore/AppInfo.swift")
+with open(APP_INFO, encoding="utf-8") as file:
+    PAGE = re.search(r'static let page = "(https://[^"]+)"', file.read()).group(1)
+
+# Texts that may be there, and why. Only exactly these.
+ALLOWED = {
+    PAGE: "the app's public page",
+}
+
+ACCOUNT = pwd.getpwuid(os.getuid())
+
+# Two of them are in parts, so that a search of this repository for the same things doesn't stop here.
+TEXTS = [
+    ("a home path", re.compile(rb"/Users/|" + re.escape(os.path.realpath(ACCOUNT.pw_dir).encode()), re.I)),
+    ("the account name in a path", re.compile(rb"[/\\]" + re.escape(ACCOUNT.pw_name.encode()) + rb"(?![A-Za-z0-9_-])", re.I)),
+    ("a temporary folder or a drive", re.compile(rb"/private" rb"/tmp|/var/folders|/Volumes/[^\x00-\x20\"'%/]")),
+    ("a mail address", re.compile(rb"[A-Za-z0-9._%+-]{2,}\x40(?:[A-Za-z0-9-]{2,}\.)+[A-Za-z]{2,24}(?![A-Za-z0-9])")),
+    ("a Kobo's serial number", re.compile(rb"(?<![A-Za-z0-9])N[0-9]{12}(?![0-9])")),
+    ("the folder of debug builds", re.compile(rb"kobo-debug")),
+]
+FILES = re.compile(r"\.(epub|sqlite|dmg|zip)([-.][a-z]+)?$", re.I)
+STARTS = [b"PK\x03\x04", b"SQLite format 3\x00"]
+CLOSED = re.compile(r"\.(car|png|jpe?g|heic|icns|gz|xz|bz2|lzfse)$", re.I)
+
+# Text in two bytes for each character, in either order.
+WIDE = [re.compile(rb"(?:[\x20-\x7e]\x00){4,}"), re.compile(rb"(?:\x00[\x20-\x7e]){4,}")]
+
+
+def versions(data):
+    """The bytes as they are, and the text in them that has two bytes for each character."""
+    return [data] + [b"\n".join(run.replace(b"\x00", b"") for run in wide.findall(data)) for wide in WIDE]
+
+
+def without_allowed(data):
+    for text in ALLOWED:
+        # Not if it only starts the same.
+        data = re.sub(re.escape(text.encode()) + rb"(?![A-Za-z0-9/_-])", b"", data)
+    return data
+
+
+def count(find, data):
+    plain, little, big = (find(without_allowed(text)) for text in versions(data))
+    return plain + max(little, big)
+
+
+def count_word(word, data, order):
+    """How often a private word is there, in capitals or not, and how often it's skipped. Accents have to be the same.
+
+    It's skipped in the middle of a longer word, as "art" is in "start": right after a letter that is a capital if this one is,
+    or small if this one is. So "Art", "artwork" and "myArt" count.
+    """
+    wanted, small = word.lower().encode(order), data.lower()
+    width, first = (1, 0) if order == "utf-8" else (2, 0 if order == "utf-16-le" else 1)
+    number, skipped, at = 0, 0, small.find(wanted)
+    while at >= 0:
+        this = data[at + first:at + first + 1]
+        before = data[at + first - width:at + first - width + 1] if at >= width else b""
+        if this.isalpha() and before.isalpha() and this.isupper() == before.isupper():
+            skipped += 1
+        else:
+            number += 1
+        at = small.find(wanted, at + 1)
+    return number, skipped
+
+
+def find_texts(data, words):
+    """Yields what it is, how often it's there, and how often it's skipped. `words` are pairs of a place in the list and a word."""
+    for kind, pattern in TEXTS:
+        yield kind, count(lambda text: len(pattern.findall(text)), data), 0
+    for place, word in words:
+        plain, little, big = (count_word(word, data, order) for order in ("utf-8", "utf-16-le", "utf-16-be"))
+        yield ("a private word (%s)" % place, plain[0] + max(little[0], big[0]), plain[1] + max(little[1], big[1]))
+
+
+def read_words(path):
+    with open(path, encoding="utf-8") as file:
+        lines = [line.strip() for line in file]
+    name = os.path.basename(path)
+    return [("line %d of %s" % (number, name), line) for number, line in enumerate(lines, 1) if line]
+
+
+def is_program(data):
+    return data[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
+def entitlements(path):
+    """What the signature lets a program do, or None if it can't be read."""
+    result = subprocess.run(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", path], capture_output=True)
+    if result.returncode != 0:
+        return None
+    return plistlib.loads(result.stdout) if result.stdout.strip() else {}
+
+
+def check(app, words):
+    """Returns the problems and the skipped words, each as (file, what, how often), and the files it can't look into."""
+    problems, skipped, closed = [], [], []
+    for folder, folders, files in os.walk(app):
+        folders.sort()
+        for name in sorted(files + [name for name in folders if os.path.islink(os.path.join(folder, name))]):
+            path = os.path.join(folder, name)
+            shown = os.path.relpath(path, app)
+            if os.path.islink(path):
+                data = os.readlink(path).encode()
+            else:
+                with open(path, "rb") as file:
+                    data = file.read()
+                if is_program(data):
+                    rights = entitlements(path)
+                    if rights is None:
+                        problems.append((shown, "a signature that can't be read", 1))
+                    elif rights.get("com.apple.security.get-task-allow"):
+                        problems.append((shown, "get-task-allow in the signature", 1))
+            if FILES.search(name) or any(data.startswith(start) for start in STARTS):
+                problems.append((shown, "a book, a library, a disk image or an archive", 1))
+            if CLOSED.search(name):
+                closed.append(shown)
+            # The name of a file can say as much as what's in it.
+            for kind, number, inside in find_texts(data + b"\n/" + shown.encode(), words):
+                if number:
+                    problems.append((shown, kind, number))
+                if inside:
+                    skipped.append((shown, kind, inside))
+    return problems, skipped, closed
+
+
+def line(shown, kind, number):
+    return "%s: %s" % (shown, kind) + (", %d times" % number if number > 1 else "")
+
+
+def main(arguments):
+    parser = argparse.ArgumentParser(description="Looks through a finished app for things that must never be in a release.")
+    parser.add_argument("app")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--words", metavar="FILE", help="a list of private words, one a line, from outside the repository")
+    choice.add_argument("--no-words", action="store_true", help="check everything else")
+    options = parser.parse_args(arguments)
+    if not os.path.isfile(os.path.join(options.app, "Contents", "Info.plist")):
+        print("STOP: this isn't an app: %s" % options.app)
+        return 2
+    if options.words:
+        words = read_words(options.words)
+        if not words:
+            print("STOP: the list of private words is empty.")
+            return 2
+    elif options.no_words:
+        words = []
+        print("Private words were NOT checked, because of --no-words.")
+    else:
+        print("STOP: private words can't be checked without a list. Give one with --words, or say --no-words.")
+        return 2
+    problems, skipped, closed = check(options.app, words)
+    for shown in closed:
+        print("Can't look inside: %s" % shown)
+    for found in skipped:
+        print("Skipped inside longer words: " + line(*found))
+    if words:
+        print("Private words skipped inside longer words: %d" % sum(number for _, _, number in skipped))
+    for found in problems:
+        print("FOUND: " + line(*found))
+    print("STOP: this must not be released." if problems else "Nothing found.")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
